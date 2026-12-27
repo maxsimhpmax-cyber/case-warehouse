@@ -1,7 +1,4 @@
-aiogram==3.22.0
-fastapi
-uvicorn
-aiosqlite
+
 aiogram==3.22.0
 fastapi
 uvicorn
