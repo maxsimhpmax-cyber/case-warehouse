@@ -1,0 +1,505 @@
+
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Склад кейсов</title>
+
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+
+<style>
+:root {
+    --bg: #101116;
+    --card: #1c1e27;
+    --gold: #e8b94f;
+    --text: #ffffff;
+    --muted: #9295a3;
+    --green: #39d98a;
+    --red: #ff6577;
+}
+
+* {
+    box-sizing: border-box;
+}
+
+body {
+    margin: 0;
+    padding: 18px;
+    background: var(--bg);
+    color: var(--text);
+    font-family: Arial, sans-serif;
+}
+
+header {
+    text-align: center;
+    margin-bottom: 22px;
+}
+
+header h1 {
+    color: var(--gold);
+    font-size: 25px;
+    margin-bottom: 6px;
+}
+
+header p {
+    color: var(--muted);
+    font-size: 13px;
+}
+
+.summary {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+    margin-bottom: 20px;
+}
+
+.summary-card {
+    background: linear-gradient(135deg, #292a35, #1b1d25);
+    border: 1px solid #49402d;
+    border-radius: 15px;
+    padding: 17px 12px;
+    text-align: center;
+}
+
+.summary-card small {
+    color: var(--muted);
+}
+
+.summary-card strong {
+    display: block;
+    margin-top: 9px;
+    color: var(--gold);
+    font-size: 21px;
+}
+
+.tabs {
+    display: flex;
+    gap: 8px;
+    overflow-x: auto;
+    padding-bottom: 12px;
+    margin-bottom: 14px;
+}
+
+.tab {
+    border: 1px solid #383a45;
+    background: var(--card);
+    color: white;
+    padding: 11px 15px;
+    border-radius: 10px;
+    white-space: nowrap;
+    cursor: pointer;
+}
+
+.tab.active {
+    background: var(--gold);
+    color: #171717;
+    border-color: var(--gold);
+    font-weight: bold;
+}
+
+button {
+    font: inherit;
+}
+
+.add-button {
+    width: 100%;
+    border: 1px dashed var(--gold);
+    color: var(--gold);
+    background: transparent;
+    border-radius: 12px;
+    padding: 13px;
+    margin: 5px 0 18px;
+    cursor: pointer;
+}
+
+.case-card {
+    background: var(--card);
+    border: 1px solid #30323d;
+    border-radius: 13px;
+    padding: 14px;
+    margin-bottom: 10px;
+}
+
+.case-name {
+    font-weight: bold;
+    font-size: 15px;
+    margin-bottom: 13px;
+}
+
+.case-controls {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.counter {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+.counter button {
+    width: 39px;
+    height: 39px;
+    border: none;
+    border-radius: 10px;
+    background: #30323d;
+    color: var(--gold);
+    font-size: 23px;
+    cursor: pointer;
+}
+
+.quantity {
+    min-width: 22px;
+    text-align: center;
+    font-size: 17px;
+    font-weight: bold;
+}
+
+.price {
+    width: 95px;
+    padding: 10px 7px;
+    border-radius: 8px;
+    border: 1px solid #41434e;
+    background: #111219;
+    color: white;
+    text-align: center;
+    outline: none;
+}
+
+.case-total {
+    color: var(--green);
+    font-size: 13px;
+    margin-top: 12px;
+    text-align: right;
+}
+
+.player-total {
+    background: linear-gradient(135deg, #49391e, #272117);
+    border: 1px solid #80652e;
+    border-radius: 14px;
+    padding: 17px;
+    margin-top: 17px;
+}
+
+.player-total strong {
+    color: var(--gold);
+    font-size: 23px;
+}
+
+.empty {
+    color: var(--muted);
+    text-align: center;
+    padding: 30px 10px;
+}
+
+.error {
+    color: var(--red);
+    text-align: center;
+    padding: 20px;
+}
+
+</style>
+</head>
+
+<body>
+
+<header>
+    <h1>📦 СКЛАД КЕЙСОВ</h1>
+    <p>Управление игровым инвентарём</p>
+</header>
+
+<section class="summary">
+    <div class="summary-card">
+        <small>Всего кейсов</small>
+        <strong id="allQuantity">0</strong>
+    </div>
+
+    <div class="summary-card">
+        <small>Общая стоимость</small>
+        <strong id="allValue">0 ₽</strong>
+    </div>
+</section>
+
+<div class="tabs" id="tabs"></div>
+
+<button class="add-button" onclick="addPlayer()">
+    + Добавить игрока
+</button>
+
+<main id="content">
+    <div class="empty">Загрузка склада...</div>
+</main>
+
+<script>
+const tg = window.Telegram.WebApp;
+tg.ready();
+tg.expand();
+
+const API_BASE = "https://YOUR-SERVER.onrender.com";
+
+// chat_id передаётся ботом в адресе Mini App
+const params = new URLSearchParams(location.search);
+const chatId = params.get("chat_id");
+
+let players = [];
+let activePlayer = "summary";
+
+const numberFormat = new Intl.NumberFormat("ru-RU", {
+    maximumFractionDigits: 2
+});
+
+function money(value) {
+    return numberFormat.format(value) + " ₽";
+}
+
+function escapeHTML(value) {
+    return String(value).replace(/[&<>"']/g, char => ({
+        "&": "&amp;",
+        "<": "&lt;",
+        ">": "&gt;",
+        '"': "&quot;",
+        "'": "&#039;"
+    })[char]);
+}
+
+async function api(path, method = "GET", data = null) {
+    if (!chatId) {
+        throw new Error("Не указан ID группы. Откройте приложение кнопкой из группы.");
+    }
+
+    const url = new URL(API_BASE + path);
+
+    if (method === "GET") {
+        url.searchParams.set("chat_id", chatId);
+    }
+
+    const options = {
+        method,
+        headers: {
+            "Content-Type": "application/json",
+            "X-Telegram-Init-Data": tg.initData
+        }
+    };
+
+    if (data) {
+        options.body = JSON.stringify({
+            ...data,
+            chat_id: Number(chatId)
+        });
+    }
+
+    const response = await fetch(url, options);
+
+    if (!response.ok) {
+        const result = await response.json().catch(() => ({}));
+        throw new Error(result.detail || "Ошибка сервера");
+    }
+
+    return response.json();
+}
+
+async function loadData() {
+    try {
+        const result = await api("/api/data");
+
+        players = result.players || [];
+
+        document.getElementById("allQuantity").textContent =
+            numberFormat.format(result.total_quantity);
+
+        document.getElementById("allValue").textContent =
+            money(result.total_value);
+
+        renderTabs();
+        renderContent();
+
+    } catch (error) {
+        document.getElementById("content").innerHTML =
+            `<div class="error">${escapeHTML(error.message)}</div>`;
+    }
+}
+
+function renderTabs() {
+    const tabs = document.getElementById("tabs");
+
+    tabs.innerHTML = `
+        <button class="tab ${activePlayer === "summary" ? "active" : ""}"
+            onclick="selectPlayer('summary')">
+            🏆 Общий итог
+        </button>
+        ${players.map(player => `
+            <button class="tab ${activePlayer === player.id ? "active" : ""}"
+                onclick="selectPlayer(${player.id})">
+                👤 ${escapeHTML(player.name)}
+            </button>
+        `).join("")}
+    `;
+}
+
+function selectPlayer(id) {
+    activePlayer = id;
+    renderTabs();
+    renderContent();
+}
+
+function renderContent() {
+    const content = document.getElementById("content");
+
+    if (activePlayer === "summary") {
+        const quantity = players.reduce(
+            (sum, p) => sum + p.cases.reduce(
+                (s, c) => s + c.quantity, 0
+            ), 0
+        );
+
+        const value = players.reduce(
+            (sum, p) => sum + p.cases.reduce(
+                (s, c) => s + c.quantity * c.price, 0
+            ), 0
+        );
+
+        content.innerHTML = `
+            <div class="player-total">
+                <div>🏆 Общий инвентарь всех игроков</div>
+                <p>Количество кейсов: <b>${numberFormat.format(quantity)}</b></p>
+                <strong>${money(value)}</strong>
+            </div>
+            <p style="color:#9295a3;text-align:center;margin-top:20px">
+                Выбери вкладку игрока, чтобы управлять его кейсами.
+            </p>
+        `;
+        return;
+    }
+
+    const player = players.find(p => p.id === activePlayer);
+
+    if (!player) {
+        content.innerHTML = '<div class="empty">Игрок не найден</div>';
+        return;
+    }
+
+    const quantity = player.cases.reduce(
+        (sum, c) => sum + c.quantity, 0
+    );
+
+    const value = player.cases.reduce(
+        (sum, c) => sum + c.quantity * c.price, 0
+    );
+
+    content.innerHTML = `
+        <button class="add-button" onclick="addCase()">
+            + Добавить свой кейс
+        </button>
+
+        ${player.cases.map(c => `
+            <div class="case-card">
+                <div class="case-name">${escapeHTML(c.name)}</div>
+
+                <div class="case-controls">
+                    <div class="counter">
+                        <button onclick="changeQuantity(${c.id}, -1)">−</button>
+                        <span class="quantity">${c.quantity}</span>
+                        <button onclick="changeQuantity(${c.id}, 1)">+</button>
+                    </div>
+
+                    <input class="price"
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        value="${c.price}"
+                        onchange="changePrice(${c.id}, this.value)"
+                        aria-label="Цена за штуку">
+                </div>
+
+                <div class="case-total">
+                    Стоимость: ${money(c.quantity * c.price)}
+                </div>
+            </div>
+        `).join("")}
+
+        <div class="player-total">
+            <div>Всего кейсов: ${numberFormat.format(quantity)}</div>
+            <p>Стоимость инвентаря:</p>
+            <strong>${money(value)}</strong>
+        </div>
+    `;
+}
+
+async function changeQuantity(caseId, change) {
+    try {
+        await api("/api/quantity", "POST", {
+            case_id: caseId,
+            change
+        });
+        await loadData();
+    } catch (error) {
+        tg.showAlert(error.message);
+    }
+}
+
+async function changePrice(caseId, price) {
+    const value = Number(price);
+
+    if (!Number.isFinite(value) || value < 0) {
+        tg.showAlert("Укажи правильную цену.");
+        await loadData();
+        return;
+    }
+
+    try {
+        await api("/api/price", "POST", {
+            case_id: caseId,
+            price: value
+        });
+        await loadData();
+    } catch (error) {
+        tg.showAlert(error.message);
+    }
+}
+
+async function addPlayer() {
+    const name = prompt("Введите имя нового игрока:");
+
+    if (!name || !name.trim()) return;
+
+    try {
+        await api("/api/player", "POST", {
+            name: name.trim()
+        });
+        await loadData();
+
+        const newPlayer = players[players.length - 1];
+        if (newPlayer) selectPlayer(newPlayer.id);
+
+    } catch (error) {
+        tg.showAlert(error.message);
+    }
+}
+
+async function addCase() {
+    const player = players.find(p => p.id === activePlayer);
+    if (!player) return;
+
+    const name = prompt("Введите название нового кейса:");
+
+    if (!name || !name.trim()) return;
+
+    try {
+        await api("/api/case", "POST", {
+            player_id: player.id,
+            name: name.trim()
+        });
+        await loadData();
+    } catch (error) {
+        tg.showAlert(error.message);
+    }
+}
+
+loadData();
+</script>
+
+</body>
+</html>
